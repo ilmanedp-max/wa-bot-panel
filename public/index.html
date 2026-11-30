@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WA Bot Control Panel — Pekerjaan & Pengingat</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body {
+      background: radial-gradient(circle at top left, #0f172a, #020617 70%);
+      min-height: 100vh;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+      box-shadow: 0 4px 18px rgba(16, 185, 129, 0.3);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+  </style>
+</head>
+<body class="text-slate-100 font-sans antialiased">
+
+  <!-- LOGIN OVERLAY -->
+  <div id="loginScreen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95">
+    <div class="glass w-full max-w-md rounded-2xl p-7 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="p-3 rounded-xl bg-emerald-500/20 text-emerald-400">
+          <i data-lucide="bot" class="w-7 h-7"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold">WA Bot Control Panel</h1>
+          <p class="text-xs text-slate-400">Masuk untuk mengelola pekerjaan & pengingat</p>
+        </div>
+      </div>
+      <form id="loginForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Password Dashboard</label>
+          <input type="password" id="loginPassword" required placeholder="Masukkan password..."
+            class="w-full px-4 py-3 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-emerald-500 focus:outline-none text-sm" />
+        </div>
+        <p id="loginError" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit"
+          class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm transition shadow-lg shadow-emerald-600/20">
+          Masuk ke Dashboard
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="appContainer" class="hidden max-w-7xl mx-auto px-4 py-5 pb-24">
+    <!-- HEADER -->
+    <header class="glass rounded-2xl p-4 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="p-3 rounded-xl bg-emerald-500/20 text-emerald-400">
+          <i data-lucide="bot" class="w-7 h-7"></i>
+        </div>
+        <div>
+          <h1 id="headerBotName" class="text-lg md:text-xl font-bold">Asisten Kerja & Pengingat</h1>
+          <p id="headerUserInfo" class="text-xs text-slate-400">Memeriksa koneksi WhatsApp...</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span id="waBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          Menghubungkan...
+        </span>
+        <button onclick="openModal('qrModal')" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 border border-slate-700">
+          <i data-lucide="qr-code" class="w-4 h-4 text-emerald-400"></i> Koneksi WA
+        </button>
+        <button onclick="logoutDashboard()" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium border border-rose-500/30">
+          Keluar Web
+        </button>
+      </div>
+    </header>
+
+    <!-- STATS -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400">Tugas Aktif</p>
+        <p id="statTasks" class="text-2xl font-bold text-emerald-400 mt-1">0</p>
+      </div>
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400">Pengingat Aktif</p>
+        <p id="statReminders" class="text-2xl font-bold text-sky-400 mt-1">0</p>
+      </div>
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400">Auto-Reply Aktif</p>
+        <p id="statRules" class="text-2xl font-bold text-violet-400 mt-1">0</p>
+      </div>
+      <div class="glass rounded-2xl p-4">
+        <p class="text-xs text-slate-400">Log Aktivitas</p>
+        <p id="statLogs" class="text-2xl font-bold text-amber-400 mt-1">0</p>
+      </div>
+    </div>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="flex gap-2 overflow-x-auto pb-2 mb-6">
+      <button onclick="switchTab('tasks')" data-tab="tasks" class="tab-btn active px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold whitespace-nowrap flex items-center gap-2 bg-slate-900/70 border border-slate-800">
+        <i data-lucide="check-square" class="w-4 h-4"></i> Pekerjaan & Tugas
+      </button>
+      <button onclick="switchTab('reminders')" data-tab="reminders" class="tab-btn px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold whitespace-nowrap flex items-center gap-2 bg-slate-900/70 border border-slate-800">
+        <i data-lucide="bell-ring" class="w-4 h-4"></i> Pengingat Jadwal
+      </button>
+      <button onclick="switchTab('rules')" data-tab="rules" class="tab-btn px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold whitespace-nowrap flex items-center gap-2 bg-slate-900/70 border border-slate-800">
+        <i data-lucide="message-square-code" class="w-4 h-4"></i> Auto-Reply Manual
+      </button>
+      <button onclick="switchTab('send')" data-tab="send" class="tab-btn px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold whitespace-nowrap flex items-center gap-2 bg-slate-900/70 border border-slate-800">
+        <i data-lucide="send" class="w-4 h-4"></i> Kirim Pesan & Log
+      </button>
+      <button onclick="switchTab('settings')" data-tab="settings" class="tab-btn px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold whitespace-nowrap flex items-center gap-2 bg-slate-900/70 border border-slate-800">
+        <i data-lucide="settings" class="w-4 h-4"></i> Pengaturan
+      </button>
+    </nav>
+
+    <!-- TAB 1: PEKERJAAN & TUGAS -->
+    <section id="tab-tasks" class="tab-content space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold">Daftar Pekerjaan & Tugas</h2>
+          <p class="text-xs text-slate-400">Bisa diedit manual di sini atau via chat WA: <code class="text-emerald-400">!tugas</code>, <code class="text-emerald-400">!tambah judul</code>, <code class="text-emerald-400">!selesai 1</code></p>
+        </div>
+        <button onclick="openTaskModal()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold flex items-center justify-center gap-2">
+          <i data-lucide="plus" class="w-4 h-4"></i> Tambah Pekerjaan
+        </button>
+      </div>
+      <div id="tasksList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- TAB 2: PENGINGAT TERJADWAL -->
+    <section id="tab-reminders" class="tab-content hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold">Pengingat Otomatis Terjadwal</h2>
+          <p class="text-xs text-slate-400">Kirim pengingat ke nomor pribadi atau grup WA secara otomatis sesuai jadwal.</p>
+        </div>
+        <button onclick="openReminderModal()" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold flex items-center justify-center gap-2">
+          <i data-lucide="plus" class="w-4 h-4"></i> Tambah Pengingat
+        </button>
+      </div>
+      <div id="remindersList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- TAB 3: AUTO-REPLY MANUAL -->
+    <section id="tab-rules" class="tab-content hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold">Auto-Reply & Perintah Manual</h2>
+          <p class="text-xs text-slate-400">Atur kata kunci dan balasan otomatis bot saat ada pesan masuk.</p>
+        </div>
+        <button onclick="openRuleModal()" class="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold flex items-center justify-center gap-2">
+          <i data-lucide="plus" class="w-4 h-4"></i> Tambah Auto-Reply
+        </button>
+      </div>
+      <div id="rulesList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- TAB 4: KIRIM PESAN MANUAL & LOG -->
+    <section id="tab-send" class="tab-content hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-5 glass rounded-2xl p-5 h-fit">
+        <h3 class="font-bold text-base mb-4 flex items-center gap-2">
+          <i data-lucide="send" class="w-4 h-4 text-emerald-400"></i> Kirim Pesan Manual
+        </h3>
+        <form id="manualSendForm" class="space-y-3.5">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-xs text-slate-300">Tujuan (Nomor WA / Pilih Grup)</label>
+              <button type="button" onclick="loadGroups('manualGroupSelect')" class="text-[11px] text-emerald-400 hover:underline">
+                Muat Daftar Grup
+              </button>
+            </div>
+            <select id="manualGroupSelect" onchange="if(this.value) document.getElementById('manualTarget').value = this.value"
+              class="w-full mb-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs">
+              <option value="">-- Opsional: Pilih Grup WA --</option>
+            </select>
+            <input type="text" id="manualTarget" required placeholder="Contoh: 6281234567890 atau ID Grup"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Isi Pesan</label>
+            <textarea id="manualMessage" rows="4" required placeholder="Tulis pesan... (Bisa pakai {tanggal}, {jam}, {hari})"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm"></textarea>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold">
+            Kirim Sekarang
+          </button>
+        </form>
+      </div>
+
+      <div class="lg:col-span-7 glass rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-bold text-base flex items-center gap-2">
+            <i data-lucide="activity" class="w-4 h-4 text-amber-400"></i> Log Aktivitas Real-Time
+          </h3>
+          <button onclick="clearLogs()" class="text-xs text-rose-400 hover:underline">Bersihkan Log</button>
+        </div>
+        <div id="logsContainer" class="space-y-2.5 max-h-[460px] overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: PENGATURAN -->
+    <section id="tab-settings" class="tab-content hidden max-w-2xl">
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold text-base mb-4">Pengaturan Bot & Zona Waktu</h3>
+        <form id="settingsForm" class="space-y-4">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Nama Bot / Dashboard</label>
+            <input type="text" id="setBotName" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Nomor WA Utama Anda (Untuk Notifikasi Deadline Tugas)</label>
+            <input type="text" id="setOwnerNumber" placeholder="Contoh: 6281234567890"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Zona Waktu Jadwal</label>
+            <select id="setTimezone" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm">
+              <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
+              <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
+              <option value="Asia/Jayapura">WIT (Asia/Jayapura)</option>
+            </select>
+          </div>
+          <label class="flex items-center gap-2.5 text-sm cursor-pointer">
+            <input type="checkbox" id="setAutoReply" class="w-4 h-4 rounded accent-emerald-500" />
+            <span>Aktifkan Fitur Auto-Reply Otomatis</span>
+          </label>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold">
+            Simpan Pengaturan
+          </button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL QR CODE -->
+  <div id="qrModal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/80">
+    <div class="glass w-full max-w-md rounded-2xl p-6 text-center relative">
+      <button onclick="closeModal('qrModal')" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <h3 class="text-lg font-bold mb-1">Koneksi Perangkat WhatsApp</h3>
+      <p class="text-xs text-slate-400 mb-4">Buka WhatsApp di HP → Perangkat Tertaut → Tautkan Perangkat</p>
+
+      <div id="qrDisplayArea" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 flex flex-col items-center justify-center min-h-[260px]">
+        <p class="text-xs text-slate-400">Memuat status...</p>
+      </div>
+
+      <div class="mt-4 flex justify-center gap-2">
+        <button onclick="logoutWA()" class="px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-semibold">
+          Putuskan / Ganti Nomor WA
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TASK (PEKERJAAN) -->
+  <div id="taskModal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/80">
+    <div class="glass w-full max-w-lg rounded-2xl p-6 relative max-h-[90vh] overflow-y-auto">
+      <button onclick="closeModal('taskModal')" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <h3 id="taskModalTitle" class="text-lg font-bold mb-4">Tambah Pekerjaan</h3>
+      <form id="taskForm" class="space-y-3.5">
+        <input type="hidden" id="taskId" />
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Judul Pekerjaan / Tugas</label>
+          <input type="text" id="taskTitle" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Kategori</label>
+            <input type="text" id="taskCategory" value="Pekerjaan" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Prioritas</label>
+            <select id="taskPriority" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm">
+              <option value="Tinggi">Tinggi</option>
+              <option value="Sedang" selected>Sedang</option>
+              <option value="Rendah">Rendah</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Status</label>
+            <select id="taskStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm">
+              <option value="Pending">Pending</option>
+              <option value="Progress">Progress</option>
+              <option value="Selesai">Selesai</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Deadline (Opsional)</label>
+            <input type="datetime-local" id="taskDeadline" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Catatan Detail</label>
+          <textarea id="taskNotes" rows="3" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm"></textarea>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input type="checkbox" id="taskRemindOwner" checked class="w-4 h-4 accent-emerald-500" />
+          <span>Kirim notifikasi WhatsApp otomatis saat waktu deadline tiba</span>
+        </label>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold">
+          Simpan Pekerjaan
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL REMINDER (PENGINGAT) -->
+  <div id="reminderModal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/80">
+    <div class="glass w-full max-w-lg rounded-2xl p-6 relative max-h-[90vh] overflow-y-auto">
+      <button onclick="closeModal('reminderModal')" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <h3 id="reminderModalTitle" class="text-lg font-bold mb-4">Tambah Pengingat</h3>
+      <form id="reminderForm" class="space-y-3.5">
+        <input type="hidden" id="remId" />
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Nama Pengingat</label>
+          <input type="text" id="remTitle" required placeholder="Contoh: Laporan Stok Harian" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs text-slate-300">Tujuan Kirim (Nomor WA / Grup)</label>
+            <button type="button" onclick="loadGroups('remGroupSelect')" class="text-[11px] text-sky-400 hover:underline">
+              Ambil Daftar Grup WA
+            </button>
+          </div>
+          <select id="remGroupSelect" onchange="selectReminderGroup(this)"
+            class="w-full mb-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs">
+            <option value="">-- Opsional: Pilih Grup WA --</option>
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <input type="text" id="remTarget" required placeholder="62812xxx atau ID Grup" class="px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+            <input type="text" id="remTargetName" placeholder="Label (mis: Grup IT)" class="px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Tipe Jadwal</label>
+            <select id="remScheduleType" onchange="toggleScheduleFields()" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm">
+              <option value="daily">Setiap Hari (Daily)</option>
+              <option value="weekly">Hari Tertentu (Mingguan)</option>
+              <option value="monthly">Tanggal Tertentu (Bulanan)</option>
+              <option value="once">Sekali Jalan (Tanggal & Jam)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Jam Kirim</label>
+            <input type="time" id="remTime" required value="08:00" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+        </div>
+
+        <div id="fieldOnceDate" class="hidden">
+          <label class="block text-xs text-slate-300 mb-1">Tanggal Kirim</label>
+          <input type="date" id="remDate" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+        </div>
+
+        <div id="fieldWeeklyDays" class="hidden">
+          <label class="block text-xs text-slate-300 mb-1.5">Pilih Hari</label>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <label class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" name="remDays" value="1" checked /> Sen</label>
+            <label class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" name="remDays" value="2" checked /> Sel</label>
+            <label class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" name="remDays" value="3" checked /> Rab</label>
+            <label class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" name="remDays" value="4" checked /> Kam</label>
+            <label class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" name="remDays" value="5" checked /> Jum</label>
+            <label class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" name="remDays" value="6" /> Sab</label>
+            <label class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" name="remDays" value="0" /> Min</label>
+          </div>
+        </div>
+
+        <div id="fieldMonthlyDay" class="hidden">
+          <label class="block text-xs text-slate-300 mb-1">Tanggal Setiap Bulan (1 - 31)</label>
+          <input type="number" id="remDayOfMonth" min="1" max="31" value="1" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+        </div>
+
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Isi Pesan Pengingat (Variabel: {hari}, {tanggal}, {jam})</label>
+          <textarea id="remMessage" rows="4" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm"></textarea>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input type="checkbox" id="remActive" checked class="w-4 h-4 accent-sky-500" />
+          <span>Pengingat Aktif</span>
+        </label>
+
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold">
+          Simpan Pengingat
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL AUTO-REPLY RULE -->
+  <div id="ruleModal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/80">
+    <div class="glass w-full max-w-lg rounded-2xl p-6 relative">
+      <button onclick="closeModal('ruleModal')" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <h3 id="ruleModalTitle" class="text-lg font-bold mb-4">Tambah Auto-Reply</h3>
+      <form id="ruleForm" class="space-y-3.5">
+        <input type="hidden" id="ruleId" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Kata Kunci (Keyword)</label>
+            <input type="text" id="ruleKeyword" required placeholder="Contoh: !format" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Tipe Pencocokan</label>
+            <select id="ruleMatchType" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm">
+              <option value="exact">Sama Persis</option>
+              <option value="contains">Mengandung Kata</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Teks Balasan Otomatis</label>
+          <textarea id="ruleResponse" rows="4" required placeholder="Tulis balasan bot..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm"></textarea>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input type="checkbox" id="ruleActive" checked class="w-4 h-4 accent-violet-500" />
+          <span>Aktifkan Auto-Reply ini</span>
+        </label>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold">
+          Simpan Auto-Reply
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let authToken = localStorage.getItem('wa_bot_token') || '';
+    let stateDB = { settings: {}, tasks: [], reminders: [], rules: [], logs: [] };
+    let waState = { status: 'disconnected', qr: null, user: null };
+    let socket = null;
+
+    async function api(url, options = {}) {
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-auth-token': authToken,
+          ...(options.headers || {})
+        }
+      });
+      if (res.status === 401) {
+        logoutDashboard();
+        throw new Error('Unauthorized');
+      }
+      return res.json();
+    }
+
+    // Login Handler
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = document.getElementById('loginPassword').value;
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const data = await res.json();
+      if (data.success) {
+        authToken = data.token;
+        localStorage.setItem('wa_bot_token', authToken);
+        initApp();
+      } else {
+        const errEl = document.getElementById('loginError');
+        errEl.textContent = data.message || 'Password salah';
+        errEl.classList.remove('hidden');
+      }
+    });
+
+    function logoutDashboard() {
+      localStorage.removeItem('wa_bot_token');
+      authToken = '';
+      location.reload();
+    }
+
+    async function initApp() {
+      if (!authToken) return;
+      try {
+        const data = await api('/api/data');
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('appContainer').classList.remove('hidden');
+
+        stateDB = data.db;
+        waState = data.wa;
+        renderAll();
+        setupSocket();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function setupSocket() {
+      if (socket) socket.disconnect();
+      socket = io({ auth: { token: authToken } });
+
+      socket.on('wa:state', (s) => {
+        waState = s;
+        renderWAState();
+      });
+
+      socket.on('db:updated', (newDB) => {
+        stateDB = newDB;
+        renderAll();
+      });
+
+      socket.on('log:new', (entry) => {
+        stateDB.logs.unshift(entry);
+        if (stateDB.logs.length > 100) stateDB.logs.pop();
+        renderLogs();
+        document.getElementById('statLogs').textContent = stateDB.logs.length;
+      });
+    }
+
+    function renderAll() {
+      renderWAState();
+      renderStats();
+      renderTasks();
+      renderReminders();
+      renderRules();
+      renderLogs();
+      renderSettings();
+      lucide.createIcons();
+    }
+
+    function renderWAState() {
+      const badge = document.getElementById('waBadge');
+      const userInfo = document.getElementById('headerUserInfo');
+      const qrArea = document.getElementById('qrDisplayArea');
+
+      if (waState.status === 'connected') {
+        badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Terhubung`;
+        userInfo.textContent = `Nomor Aktif: +${waState.user?.id || '-'} (${waState.user?.name || 'WA'})`;
+        qrArea.innerHTML = `
+          <div class="p-4 rounded-full bg-emerald-500/20 text-emerald-400 mb-3">
+            <i data-lucide="check-circle-2" class="w-12 h-12"></i>
+          </div>
+          <p class="font-bold text-emerald-300">WhatsApp Sudah Terhubung!</p>
+          <p class="text-xs text-slate-400 mt-1">+${waState.user?.id || ''} (${waState.user?.name || ''})</p>
+        `;
+      } else if (waState.status === 'qr' && waState.qr) {
+        badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span> Menunggu Scan QR`;
+        userInfo.textContent = 'Klik tombol "Koneksi WA" untuk scan QR Code';
+        qrArea.innerHTML = `
+          <img src="${waState.qr}" alt="QR WhatsApp" class="w-56 h-56 rounded-xl bg-white p-2 shadow-lg" />
+          <p class="text-xs text-sky-300 mt-3 font-medium">Scan QR Code ini menggunakan WhatsApp Anda</p>
+        `;
+      } else {
+        badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Menghubungkan...`;
+        userInfo.textContent = 'Menyiapkan sesi WhatsApp...';
+        qrArea.innerHTML = `<p class="text-xs text-slate-400">Menunggu QR Code dari server...</p>`;
+      }
+      lucide.createIcons();
+    }
+
+    function renderStats() {
+      document.getElementById('headerBotName').textContent = stateDB.settings.botName || 'WA Bot Panel';
+      document.getElementById('statTasks').textContent = stateDB.tasks.filter(t => t.status !== 'Selesai').length;
+      document.getElementById('statReminders').textContent = stateDB.reminders.filter(r => r.active).length;
+      document.getElementById('statRules').textContent = stateDB.rules.filter(r => r.active).length;
+      document.getElementById('statLogs').textContent = stateDB.logs.length;
+    }
+
+    // RENDER TASKS
+    function renderTasks() {
+      const container = document.getElementById('tasksList');
+      if (!stateDB.tasks.length) {
+        container.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-slate-400 col-span-full">Belum ada daftar pekerjaan. Klik "Tambah Pekerjaan".</div>`;
+        return;
+      }
+      container.innerHTML = stateDB.tasks.map(t => {
+        const statusColor = t.status === 'Selesai'
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+          : t.status === 'Progress'
+          ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+          : 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+
+        const prioColor = t.priority === 'Tinggi' ? 'text-rose-400' : t.priority === 'Sedang' ? 'text-amber-400' : 'text-slate-400';
+
+        return `
+          <div class="glass rounded-2xl p-5 flex flex-col justify-between gap-4">
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${statusColor}">${t.status}</span>
+                <span class="text-xs font-semibold ${prioColor}">● Prioritas ${t.priority}</span>
+              </div>
+              <h3 class="font-bold text-base ${t.status === 'Selesai' ? 'line-through text-slate-400' : ''}">${escapeHtml(t.title)}</h3>
+              <p class="text-xs text-slate-400 mt-1">${escapeHtml(t.notes || 'Tidak ada catatan tambahan.')}</p>
+              <div class="mt-3 flex flex-wrap gap-3 text-[11px] text-slate-400">
+                <span>📂 ${escapeHtml(t.category)}</span>
+                ${t.deadline ? `<span>⏰ Deadline: ${t.deadline.replace('T', ' ')}</span>` : ''}
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-3 border-t border-slate-800">
+              <button onclick="toggleTaskDone('${t.id}', '${t.status}')" class="text-xs font-semibold text-emerald-400 hover:underline">
+                ${t.status === 'Selesai' ? '↩ Buka Kembali' : '✓ Tandai Selesai'}
+              </button>
+              <div class="flex gap-2">
+                <button onclick="openTaskModal('${t.id}')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Edit</button>
+                <button onclick="deleteTask('${t.id}')" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs">Hapus</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // RENDER REMINDERS
+    function renderReminders() {
+      const container = document.getElementById('remindersList');
+      if (!stateDB.reminders.length) {
+        container.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-slate-400 col-span-full">Belum ada pengingat otomatis.</div>`;
+        return;
+      }
+      const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+      container.innerHTML = stateDB.reminders.map(r => {
+        let schedLabel = `Setiap Hari pukul ${r.time}`;
+        if (r.scheduleType === 'once') schedLabel = `Sekali pada ${r.date} pukul ${r.time}`;
+        if (r.scheduleType === 'weekly') schedLabel = `Mingguan (${(r.days || []).map(d => dayNames[d]).join(', ')}) pukul ${r.time}`;
+        if (r.scheduleType === 'monthly') schedLabel = `Setiap Tanggal ${r.dayOfMonth} pukul ${r.time}`;
+
+        return `
+          <div class="glass rounded-2xl p-5 flex flex-col justify-between gap-4">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold ${r.active ? 'bg-sky-500/20 text-sky-300' : 'bg-slate-800 text-slate-400'}">
+                  ${r.active ? '● Aktif' : '○ Nonaktif'}
+                </span>
+                <span class="text-[11px] text-slate-400">🎯 ${escapeHtml(r.targetName || r.target)}</span>
+              </div>
+              <h3 class="font-bold text-base">${escapeHtml(r.title)}</h3>
+              <p class="text-xs text-sky-400 mt-1 font-medium">🕒 ${schedLabel}</p>
+              <div class="mt-2.5 p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 whitespace-pre-line">${escapeHtml(r.message)}</div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+              <button onclick="testReminder('${r.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-semibold">
+                ▶ Tes Kirim
+              </button>
+              <div class="flex gap-2">
+                <button onclick="toggleReminder('${r.id}', ${!r.active})" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">
+                  ${r.active ? 'Matikan' : 'Aktifkan'}
+                </button>
+                <button onclick="openReminderModal('${r.id}')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Edit</button>
+                <button onclick="deleteReminder('${r.id}')" class="px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 text-xs">Hapus</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // RENDER RULES
+    function renderRules() {
+      const container = document.getElementById('rulesList');
+      if (!stateDB.rules.length) {
+        container.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-slate-400 col-span-full">Belum ada aturan auto-reply.</div>`;
+        return;
+      }
+      container.innerHTML = stateDB.rules.map(rule => `
+        <div class="glass rounded-2xl p-5 flex flex-col justify-between gap-4">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="px-2.5 py-1 rounded-lg bg-violet-500/20 text-violet-300 font-mono text-xs font-bold">${escapeHtml(rule.keyword)}</span>
+              <span class="text-[11px] text-slate-400">${rule.matchType === 'contains' ? 'Mengandung Kata' : 'Sama Persis'}</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 whitespace-pre-line">${escapeHtml(rule.response)}</div>
+          </div>
+          <div class="flex items-center justify-between pt-3 border-t border-slate-800">
+            <span class="text-xs ${rule.active ? 'text-emerald-400' : 'text-slate-500'}">${rule.active ? '● Aktif' : '○ Nonaktif'}</span>
+            <div class="flex gap-2">
+              <button onclick="openRuleModal('${rule.id}')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Edit</button>
+              <button onclick="deleteRule('${rule.id}')" class="px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 text-xs">Hapus</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // RENDER LOGS
+    function renderLogs() {
+      const container = document.getElementById('logsContainer');
+      if (!stateDB.logs.length) {
+        container.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">Belum ada log aktivitas.</p>`;
+        return;
+      }
+      container.innerHTML = stateDB.logs.map(l => {
+        const badge = l.type === 'incoming' ? 'text-sky-400' : l.type === 'reminder' ? 'text-amber-400' : l.type === 'error' ? 'text-rose-400' : 'text-emerald-400';
+        return `
+          <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800/80 text-xs">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold ${badge}">${escapeHtml(l.title)}</span>
+              <span class="text-[10px] text-slate-500">${escapeHtml(l.time)}</span>
+            </div>
+            <p class="text-slate-300 whitespace-pre-line">${escapeHtml(l.detail)}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSettings() {
+      document.getElementById('setBotName').value = stateDB.settings.botName || '';
+      document.getElementById('setOwnerNumber').value = stateDB.settings.ownerNumber || '';
+      document.getElementById('setTimezone').value = stateDB.settings.timezone || 'Asia/Makassar';
+      document.getElementById('setAutoReply').checked = Boolean(stateDB.settings.autoReplyEnabled);
+    }
+
+    // TABS & MODALS
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.getElementById(`tab-${tab}`).classList.remove('hidden');
+      document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    // TASK ACTIONS
+    function openTaskModal(id = null) {
+      const task = id ? stateDB.tasks.find(t => t.id === id) : null;
+      document.getElementById('taskModalTitle').textContent = task ? 'Edit Pekerjaan' : 'Tambah Pekerjaan';
+      document.getElementById('taskId').value = task?.id || '';
+      document.getElementById('taskTitle').value = task?.title || '';
+      document.getElementById('taskCategory').value = task?.category || 'Pekerjaan';
+      document.getElementById('taskPriority').value = task?.priority || 'Sedang';
+      document.getElementById('taskStatus').value = task?.status || 'Pending';
+      document.getElementById('taskDeadline').value = task?.deadline || '';
+      document.getElementById('taskNotes').value = task?.notes || '';
+      document.getElementById('taskRemindOwner').checked = task ? Boolean(task.remindOwner) : true;
+      openModal('taskModal');
+    }
+
+    document.getElementById('taskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('taskId').value;
+      const payload = {
+        title: document.getElementById('taskTitle').value,
+        category: document.getElementById('taskCategory').value,
+        priority: document.getElementById('taskPriority').value,
+        status: document.getElementById('taskStatus').value,
+        deadline: document.getElementById('taskDeadline').value,
+        notes: document.getElementById('taskNotes').value,
+        remindOwner: document.getElementById('taskRemindOwner').checked
+      };
+      if (id) {
+        await api(`/api/tasks/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      closeModal('taskModal');
+    });
+
+    async function toggleTaskDone(id, currentStatus) {
+      const next = currentStatus === 'Selesai' ? 'Progress' : 'Selesai';
+      await api(`/api/tasks/${id}`, { method: 'PUT', body: JSON.stringify({ status: next }) });
+    }
+
+    async function deleteTask(id) {
+      if (!confirm('Hapus pekerjaan ini?')) return;
+      await api(`/api/tasks/${id}`, { method: 'DELETE' });
+    }
+
+    // REMINDER ACTIONS
+    function toggleScheduleFields() {
+      const type = document.getElementById('remScheduleType').value;
+      document.getElementById('fieldOnceDate').classList.toggle('hidden', type !== 'once');
+      document.getElementById('fieldWeeklyDays').classList.toggle('hidden', type !== 'weekly');
+      document.getElementById('fieldMonthlyDay').classList.toggle('hidden', type !== 'monthly');
+    }
+
+    function selectReminderGroup(sel) {
+      if (!sel.value) return;
+      document.getElementById('remTarget').value = sel.value;
+      document.getElementById('remTargetName').value = sel.options[sel.selectedIndex].text;
+    }
+
+    function openReminderModal(id = null) {
+      const r = id ? stateDB.reminders.find(x => x.id === id) : null;
+      document.getElementById('reminderModalTitle').textContent = r ? 'Edit Pengingat' : 'Tambah Pengingat';
+      document.getElementById('remId').value = r?.id || '';
+      document.getElementById('remTitle').value = r?.title || '';
+      document.getElementById('remTarget').value = r?.target || '';
+      document.getElementById('remTargetName').value = r?.targetName || '';
+      document.getElementById('remScheduleType').value = r?.scheduleType || 'daily';
+      document.getElementById('remTime').value = r?.time || '08:00';
+      document.getElementById('remDate').value = r?.date || '';
+      document.getElementById('remDayOfMonth').value = r?.dayOfMonth || 1;
+      document.getElementById('remMessage').value = r?.message || '';
+      document.getElementById('remActive').checked = r ? Boolean(r.active) : true;
+
+      const selectedDays = r?.days || [1, 2, 3, 4, 5];
+      document.querySelectorAll('input[name="remDays"]').forEach(cb => {
+        cb.checked = selectedDays.includes(Number(cb.value));
+      });
+
+      toggleScheduleFields();
+      openModal('reminderModal');
+    }
+
+    document.getElementById('reminderForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('remId').value;
+      const days = Array.from(document.querySelectorAll('input[name="remDays"]:checked')).map(cb => Number(cb.value));
+      const payload = {
+        title: document.getElementById('remTitle').value,
+        target: document.getElementById('remTarget').value,
+        targetName: document.getElementById('remTargetName').value || document.getElementById('remTarget').value,
+        scheduleType: document.getElementById('remScheduleType').value,
+        time: document.getElementById('remTime').value,
+        date: document.getElementById('remDate').value,
+        days,
+        dayOfMonth: Number(document.getElementById('remDayOfMonth').value) || 1,
+        message: document.getElementById('remMessage').value,
+        active: document.getElementById('remActive').checked
+      };
+      if (id) {
+        await api(`/api/reminders/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await api('/api/reminders', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      closeModal('reminderModal');
+    });
+
+    async function toggleReminder(id, active) {
+      await api(`/api/reminders/${id}`, { method: 'PUT', body: JSON.stringify({ active }) });
+    }
+
+    async function testReminder(id) {
+      const res = await api(`/api/reminders/${id}/test`, { method: 'POST' });
+      if (res.success) alert('Pesan tes pengingat berhasil dikirim ke WhatsApp!');
+      else alert('Gagal: ' + (res.error || 'Terjadi kesalahan'));
+    }
+
+    async function deleteReminder(id) {
+      if (!confirm('Hapus pengingat ini?')) return;
+      await api(`/api/reminders/${id}`, { method: 'DELETE' });
+    }
+
+    // RULE ACTIONS
+    function openRuleModal(id = null) {
+      const rule = id ? stateDB.rules.find(x => x.id === id) : null;
+      document.getElementById('ruleModalTitle').textContent = rule ? 'Edit Auto-Reply' : 'Tambah Auto-Reply';
+      document.getElementById('ruleId').value = rule?.id || '';
+      document.getElementById('ruleKeyword').value = rule?.keyword || '';
+      document.getElementById('ruleMatchType').value = rule?.matchType || 'exact';
+      document.getElementById('ruleResponse').value = rule?.response || '';
+      document.getElementById('ruleActive').checked = rule ? Boolean(rule.active) : true;
+      openModal('ruleModal');
+    }
+
+    document.getElementById('ruleForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('ruleId').value;
+      const payload = {
+        keyword: document.getElementById('ruleKeyword').value,
+        matchType: document.getElementById('ruleMatchType').value,
+        response: document.getElementById('ruleResponse').value,
+        active: document.getElementById('ruleActive').checked
+      };
+      if (id) {
+        await api(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await api('/api/rules', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      closeModal('ruleModal');
+    });
+
+    async function deleteRule(id) {
+      if (!confirm('Hapus aturan auto-reply ini?')) return;
+      await api(`/api/rules/${id}`, { method: 'DELETE' });
+    }
+
+    // MANUAL SEND, GROUPS & SETTINGS
+    async function loadGroups(selectId) {
+      const res = await api('/api/groups');
+      if (!res.success) return alert(res.error || 'Pastikan WhatsApp sudah terhubung');
+      const sel = document.getElementById(selectId);
+      sel.innerHTML = `<option value="">-- Pilih Grup (${res.groups.length} grup ditemukan) --</option>` +
+        res.groups.map(g => `<option value="${g.id}">${escapeHtml(g.subject)} (${g.participants} anggota)</option>`).join('');
+    }
+
+    document.getElementById('manualSendForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const target = document.getElementById('manualTarget').value;
+      const message = document.getElementById('manualMessage').value;
+      const res = await api('/api/send-message', {
+        method: 'POST',
+        body: JSON.stringify({ target, message })
+      });
+      if (res.success) {
+        document.getElementById('manualMessage').value = '';
+        alert('Pesan berhasil dikirim!');
+      } else {
+        alert('Gagal: ' + res.error);
+      }
+    });
+
+    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        botName: document.getElementById('setBotName').value,
+        ownerNumber: document.getElementById('setOwnerNumber').value,
+        timezone: document.getElementById('setTimezone').value,
+        autoReplyEnabled: document.getElementById('setAutoReply').checked
+      };
+      await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+      alert('Pengaturan berhasil disimpan!');
+    });
+
+    async function logoutWA() {
+      if (!confirm('Putuskan nomor WhatsApp saat ini dan buat QR Code baru?')) return;
+      await api('/api/wa/logout', { method: 'POST' });
+    }
+
+    async function clearLogs() {
+      await api('/api/logs', { method: 'DELETE' });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    lucide.createIcons();
+    if (authToken) initApp();
+  </script>
+</body>
+</html>
